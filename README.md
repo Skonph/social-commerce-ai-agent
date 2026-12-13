@@ -1,5 +1,7 @@
 # Omnichannel Social-Commerce Value & Trust AI Agent (MVP)
 
+[![CI](https://github.com/Skonph/social-commerce-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Skonph/social-commerce-ai-agent/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **Forward Deployed Engineer (FDE) Reference Architecture** for Thai solo entrepreneurs & micro-merchants selling across **TikTok / Reels** and **LINE Official Account (LINE OA)** — combining stateful **LangGraph HITL orchestration**, **zero-LLM-math `Decimal` pricing**, **multimodal Thai bank slip verification**, **OpenTelemetry / Langfuse tracing**, **12-scenario replay regression tests**, and live **Thai PDPA & THB FinOps governance via [`thai-ai-gateway:1.1.0`](https://github.com/Skonph/thai-ai-gateway/releases/tag/v1.1.0)**.
 
 ---
@@ -28,7 +30,7 @@ flowchart LR
    - **Stateful Damaged-Item Returns:** Checks the 7-day return window deterministically (declining 15-day adversarial claims without bothering the owner), collects photo evidence, pauses LangGraph at `interrupt()`, and resumes cleanly via `Command(resume=...)` from the Right Pane Owner Console.
 5. **Thai PDPA Masking, CRM Re-Hydration & Budget Fallback (`thai-ai-gateway v1.1.0`):**
    - Masks `THAI_NATIONAL_ID`, `THAI_MOBILE`, `THAI_BANK_ACCOUNT`, `EMAIL`, and custom `THAI_SHIPPING_ADDRESS` before external LLM calls or OTel spans; re-hydrates shipping info strictly inside local/encrypted CRM persistence on confirmed payment.
-   - Enforces per-shop daily THB token caps, degrading gracefully to `$0.00 THB` deterministic templates when exhausted.
+   - Enforces per-shop daily THB token caps, degrading gracefully to `0.00 THB` deterministic templates when exhausted.
 
 ---
 
@@ -58,3 +60,9 @@ pytest -v tests/unit tests/replay
 Is the Local Docker Compose + SQLite MVP directly horizontally scalable? **No — intentionally scoped for zero-friction FDE demos.** To run multi-shop production workloads on AWS Thailand (`ap-southeast-7`), follow the drop-in adapter swap plan in:
 - [**`docs/aws-bangkok-production-blueprint.md`**](docs/aws-bangkok-production-blueprint.md) (ECS Fargate Multi-AZ, SQS FIFO webhook buffer, Aurora PostgreSQL + `AsyncPostgresSaver` + `pgvector`, ElastiCache Valkey SSE Pub/Sub, AWS KMS, S3 Object Lock, Amazon Bedrock `ap-southeast-7`, ADOT + self-hosted Langfuse).
 - [**`docs/uat-checklist.md`**](docs/uat-checklist.md) (6-preset UI & 12-case replay scorecard).
+
+---
+
+## License
+
+[MIT](LICENSE)

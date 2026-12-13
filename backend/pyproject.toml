@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-commerce-ai-agent"
+version = "0.1.0"
+description = "Omnichannel Social-Commerce Value & Trust AI Agent (MVP) with thai-ai-gateway PDPA & FinOps governance"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "langgraph>=0.2.55",
+    "langgraph-checkpoint-sqlite>=2.0.0",
+    "httpx>=0.27.0",
+    "python-multipart>=0.0.12",
+    "opentelemetry-api>=1.27.0",
+    "opentelemetry-sdk>=1.27.0",
+    "pytest>=8.3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

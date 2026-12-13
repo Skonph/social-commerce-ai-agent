@@ -1,0 +1,58 @@
+services:
+  thai-ai-gateway:
+    image: ghcr.io/skonph/thai-ai-gateway:1.1.0
+    container_name: sc-thai-ai-gateway
+    ports:
+      - "8001:8000"
+    environment:
+      - ADMIN_API_KEY=${THAI_AI_GATEWAY_ADMIN_KEY:-tgw-admin-change-me-in-prod}
+      - METRICS_REQUIRE_ADMIN_KEY=true
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sc-agent-backend
+    ports:
+      - "8000:8000"
+    depends_on:
+      thai-ai-gateway:
+        condition: service_healthy
+    environment:
+      - THAI_AI_GATEWAY_URL=http://thai-ai-gateway:8000
+      - THAI_AI_GATEWAY_ADMIN_KEY=${THAI_AI_GATEWAY_ADMIN_KEY:-tgw-admin-change-me-in-prod}
+      - GATEWAY_MODE=live
+      - SHOP_ID=${SHOP_ID:-shop_siamglow}
+      - SHOP_DAILY_BUDGET_THB=${SHOP_DAILY_BUDGET_THB:-50.00}
+      - DB_PATH=/app/data/commerce.db
+      - CHECKPOINT_DB_PATH=/app/data/checkpoints.sqlite
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
+      - LANGFUSE_HOST=${LANGFUSE_HOST:-https://cloud.langfuse.com}
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    container_name: sc-agent-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}

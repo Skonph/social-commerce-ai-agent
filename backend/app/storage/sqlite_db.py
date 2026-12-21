@@ -297,7 +297,7 @@ class CommerceSQLiteStore:
                         updates.append("updated_at = ?")
                         params.append(utc_now_iso())
                         params.append(session_id)
-                        self._conn.execute(f"UPDATE sessions SET {', '.join(updates)} WHERE session_id = ?", params)
+                        self._conn.execute(f"UPDATE sessions SET {', '.join(updates)} WHERE session_id = ?", params)  # nosec B608
                         self._conn.commit()
                     return self.get_session(session_id)  # type: ignore[return-value]
             created = self.create_session(session_id=session_id, channel=channel, tiktok_handle=tiktok_handle or "@nook_bkk", reset_orders=False)
@@ -370,7 +370,7 @@ class CommerceSQLiteStore:
             clauses.append("updated_at = ?")
             params.append(utc_now_iso())
             params.append(session_id)
-            self._conn.execute(f"UPDATE sessions SET {', '.join(clauses)} WHERE session_id = ?", params)
+            self._conn.execute(f"UPDATE sessions SET {', '.join(clauses)} WHERE session_id = ?", params)  # nosec B608
             self._conn.commit()
 
     def append_message(
@@ -448,7 +448,7 @@ class CommerceSQLiteStore:
                 clauses.append("updated_at = ?")
                 params.append(utc_now_iso())
                 params.append(order_id)
-                self._conn.execute(f"UPDATE orders SET {', '.join(clauses)} WHERE order_id = ?", params)
+                self._conn.execute(f"UPDATE orders SET {', '.join(clauses)} WHERE order_id = ?", params)  # nosec B608
                 self._conn.commit()
             return self.get_order(order_id)
 

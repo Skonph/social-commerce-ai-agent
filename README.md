@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Skonph/social-commerce-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Skonph/social-commerce-ai-agent/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Forward Deployed Engineer (FDE) Reference Architecture** for Thai solo entrepreneurs & micro-merchants selling across **TikTok / Reels** and **LINE Official Account (LINE OA)** — combining stateful **LangGraph HITL orchestration**, **zero-LLM-math `Decimal` pricing**, **multimodal Thai bank slip verification**, **OpenTelemetry / Langfuse tracing**, **12-scenario replay regression tests**, and live **Thai PDPA & THB FinOps governance via [`thai-ai-gateway:1.1.0`](https://github.com/Skonph/thai-ai-gateway/releases/tag/v1.1.0)**.
+> **Forward Deployed Engineer (FDE) Reference Architecture** for Thai solo entrepreneurs & micro-merchants selling across **TikTok / Reels** and **LINE Official Account (LINE OA)** — combining stateful **LangGraph HITL orchestration**, **zero-LLM-math `Decimal` pricing**, **multimodal Thai bank slip verification**, **OpenTelemetry / Langfuse tracing**, **12-scenario replay regression tests**, and live **Thai PDPA & THB FinOps governance via [`thai-ai-gateway:1.3.0`](https://github.com/Skonph/thai-ai-gateway/releases/tag/v1.3.0)**.
 
 ---
 
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart LR
     UI["Next.js Split-Screen App (:3000)<br/>TikTok/LINE Simulator + Live FDE Console (SSE)"] <--> BE["FastAPI + LangGraph (:8000)<br/>SqliteSaver HITL + Decimal Tools + OTel"]
-    BE --> GW["thai-ai-gateway v1.1.0 (:8001)<br/>Thai PDPA Masking + THB Caps + CCA Sec. 26"]
+    BE --> GW["thai-ai-gateway v1.3.0 (:8001)<br/>Thai PDPA Masking + THB Caps + CCA Sec. 26"]
     BE --> DB[("SQLite WAL Store<br/>Unified IDs • Re-Hydrated CRM • Slips • Spans")]
     BE -.-> LF["Langfuse (Optional Live Export)"]
 ```
@@ -28,7 +28,7 @@ flowchart LR
 4. **Post-Sale Reliability & True LangGraph HITL (`interrupt()`):**
    - **Proactive Courier Delay Webhook (`POST /api/webhooks/logistics/delay`):** Detects Flash/Kerry hub delays and pushes an unprompted LINE Flex apology card + `SORRY100` voucher over SSE before complaints escalate.
    - **Stateful Damaged-Item Returns:** Checks the 7-day return window deterministically (declining 15-day adversarial claims without bothering the owner), collects photo evidence, pauses LangGraph at `interrupt()`, and resumes cleanly via `Command(resume=...)` from the Right Pane Owner Console.
-5. **Thai PDPA Masking, CRM Re-Hydration & Budget Fallback (`thai-ai-gateway v1.1.0`):**
+5. **Thai PDPA Masking, CRM Re-Hydration & Budget Fallback (`thai-ai-gateway v1.3.0`):**
    - Masks `THAI_NATIONAL_ID`, `THAI_MOBILE`, `THAI_BANK_ACCOUNT`, `EMAIL`, and custom `THAI_SHIPPING_ADDRESS` before external LLM calls or OTel spans; re-hydrates shipping info strictly inside local/encrypted CRM persistence on confirmed payment.
    - Enforces per-shop daily THB token caps, degrading gracefully to `0.00 THB` deterministic templates when exhausted.
 
@@ -36,14 +36,14 @@ flowchart LR
 
 ## Quickstart
 
-### Option A: Full Stack via Docker Compose (`thai-ai-gateway:1.1.0` + Backend + Next.js)
+### Option A: Full Stack via Docker Compose (`thai-ai-gateway:1.3.0` + Backend + Next.js)
 ```bash
 cp -n .env.example .env
 docker compose up -d --build
 ```
 - **Split-Screen Simulator & FDE Console:** `http://localhost:3000`
 - **Backend OpenAPI / Swagger:** `http://localhost:8000/docs`
-- **`thai-ai-gateway` v1.1.0 Health:** `http://localhost:8001/health`
+- **`thai-ai-gateway` v1.3.0 Health:** `http://localhost:8001/health`
 
 ### Option B: Run Automated Unit & 12-Scenario Replay Regression Suite Locally
 ```bash
@@ -60,6 +60,7 @@ pytest -v tests/unit tests/replay
 Is the Local Docker Compose + SQLite MVP directly horizontally scalable? **No — intentionally scoped for zero-friction FDE demos.** To run multi-shop production workloads on AWS Thailand (`ap-southeast-7`), follow the drop-in adapter swap plan in:
 - [**`docs/aws-bangkok-production-blueprint.md`**](docs/aws-bangkok-production-blueprint.md) (ECS Fargate Multi-AZ, SQS FIFO webhook buffer, Aurora PostgreSQL + `AsyncPostgresSaver` + `pgvector`, ElastiCache Valkey SSE Pub/Sub, AWS KMS, S3 Object Lock, Amazon Bedrock `ap-southeast-7`, ADOT + self-hosted Langfuse).
 - [**`docs/uat-checklist.md`**](docs/uat-checklist.md) (6-preset UI & 12-case replay scorecard).
+- [**`SECURITY.md`**](SECURITY.md) • [**`ROADMAP.md`**](ROADMAP.md) • [**`SERVICES.md`**](SERVICES.md) (CVD policy, `v1.1.0` live pilot roadmap & Thai SME pilot program).
 
 ---
 

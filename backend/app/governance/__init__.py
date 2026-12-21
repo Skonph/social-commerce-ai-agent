@@ -1,1 +1,1 @@
-"""Governance layer integrating thai-ai-gateway v1.1.0 & session PII vault."""
+"""Governance layer integrating thai-ai-gateway v1.3.0 & session PII vault."""

@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     app_name: str = "Social-Commerce Value & Trust AI Agent"
     app_version: str = "0.1.0"
 
-    # Gateway (thai-ai-gateway v1.1.0)
+    # Gateway (thai-ai-gateway v1.3.0)
     thai_ai_gateway_url: str = "http://localhost:8001"
     thai_ai_gateway_admin_key: str = "tgw-admin-change-me-in-prod"
     gateway_mode: str = "embedded"  # "live" in Docker Compose | "embedded" in standalone pytest

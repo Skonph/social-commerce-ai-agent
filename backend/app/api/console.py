@@ -91,13 +91,15 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         return _build_full_state(runtime, sess["session_id"])
 
     @router.get("/sessions/{session_id}/state")
-    def get_session_state(session_id: str) -> Dict[str, Any]:
+    def get_session_state(session_id: str, request: Request) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         if not runtime.store.get_session(session_id):
-            runtime.store.ensure_session(session_id, channel="tiktok_dm")
+            raise HTTPException(status_code=404, detail="Unknown session_id")
         return _build_full_state(runtime, session_id)
 
     @router.get("/sessions/{session_id}/stream")
-    async def stream_session(session_id: str) -> StreamingResponse:
+    async def stream_session(session_id: str, request: Request) -> StreamingResponse:
+        _require_console_admin(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         return StreamingResponse(
             runtime.sse_bus.stream(session_id),
@@ -110,7 +112,8 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         )
 
     @router.post("/sessions/{session_id}/handoff")
-    async def execute_channel_handoff(session_id: str, body: HandoffExecuteIn) -> Dict[str, Any]:
+    async def execute_channel_handoff(session_id: str, body: HandoffExecuteIn, request: Request) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         try:
             sess = runtime.store.execute_handoff(session_id, body.handoff_token, body.line_user_id)
@@ -176,7 +179,8 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         }
 
     @router.get("/admin/shop-budget")
-    def get_shop_budget() -> Dict[str, Any]:
+    def get_shop_budget(request: Request) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         return runtime.store.get_budget_status().model_dump()
 
     @router.post("/admin/shop-budget")

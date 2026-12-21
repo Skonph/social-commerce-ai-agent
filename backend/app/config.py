@@ -12,6 +12,9 @@ class Settings(BaseSettings):
 
     app_name: str = "Social-Commerce Value & Trust AI Agent"
     app_version: str = "0.1.0"
+    app_env: str = "development"  # "development" | "production"
+    cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    console_admin_key: Optional[str] = None
 
     # Gateway (thai-ai-gateway v1.3.0)
     thai_ai_gateway_url: str = "http://localhost:8001"

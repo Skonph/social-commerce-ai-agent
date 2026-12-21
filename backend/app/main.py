@@ -28,10 +28,13 @@ def create_app() -> FastAPI:
     )
     app.state.runtime = runtime
 
+    origins = [o.strip() for o in runtime.settings.cors_allowed_origins.split(",") if o.strip()]
+    if not origins:
+        origins = ["http://localhost:3000"]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=origins,
+        allow_credentials=("*" not in origins),
         allow_methods=["*"],
         allow_headers=["*"],
     )

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -59,6 +60,19 @@ PRESET_SCENARIOS: List[Dict[str, str]] = [
 ]
 
 
+def _require_console_admin(request: Request, runtime: AppRuntime) -> None:
+    """Protect mutating console endpoints against BFLA in production and whenever key is configured."""
+    expected = (runtime.settings.console_admin_key or "").strip()
+    env_mode = (runtime.settings.app_env or "development").strip().lower()
+    if env_mode in ("prod", "production") and not expected:
+        raise HTTPException(status_code=503, detail="CONSOLE_ADMIN_KEY must be configured in production")
+    if not expected:
+        return
+    provided = request.headers.get("X-Console-Admin-Key", "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Console-Admin-Key")
+
+
 def create_console_router(runtime: AppRuntime) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["console"])
 
@@ -67,9 +81,10 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         return {"presets": PRESET_SCENARIOS}
 
     @router.post("/sessions")
-    def create_session(body: SessionCreateIn | None = None) -> Dict[str, Any]:
+    def create_session(request: Request, body: SessionCreateIn | None = None) -> Dict[str, Any]:
         reset = body.reset_orders if body else True
         if reset:
+            _require_console_admin(request, runtime)
             runtime.store.update_budget_config(daily_cap_thb=runtime.settings.shop_daily_budget_thb, reset_spent=True)
             runtime.gateway.sync_shop_budget_cap(runtime.settings.shop_daily_budget_thb)
         sess = runtime.store.create_session(reset_orders=reset)
@@ -120,7 +135,8 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         return _build_full_state(runtime, sess["session_id"])
 
     @router.post("/hitl/{session_id}/decision")
-    async def decide_hitl(session_id: str, body: HitlDecisionIn) -> Dict[str, Any]:
+    async def decide_hitl(session_id: str, body: HitlDecisionIn, request: Request) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.get_session(session_id)
         if not sess:
@@ -164,7 +180,8 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
         return runtime.store.get_budget_status().model_dump()
 
     @router.post("/admin/shop-budget")
-    async def update_shop_budget(body: BudgetUpdateIn) -> Dict[str, Any]:
+    async def update_shop_budget(body: BudgetUpdateIn, request: Request) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         budget = runtime.store.update_budget_config(
             daily_cap_thb=body.daily_cap_thb,
             reset_spent=body.reset_spent,

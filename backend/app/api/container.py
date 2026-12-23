@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..adapters.line_adapter import LineOAClient
 from ..config import Settings, get_settings
 from ..governance.gateway_client import ThaiAiGatewayClient
 from ..governance.pii_vault import SessionPiiVault
@@ -24,6 +25,7 @@ class AppRuntime:
     obs: ObservabilityManager
     nodes: AgentNodes
     graph: object
+    line_client: LineOAClient
 
 
 def create_runtime(settings: Settings | None = None) -> AppRuntime:
@@ -35,12 +37,21 @@ def create_runtime(settings: Settings | None = None) -> AppRuntime:
         shop_name=cfg.shop_name,
         daily_cap_thb=cfg.shop_daily_budget_thb,
     )
-    pii_vault = SessionPiiVault()
+    pii_vault = SessionPiiVault(
+        store=store,
+        fernet_key=cfg.pii_vault_fernet_key,
+        kms_key_id=cfg.pii_vault_kms_key_id,
+        app_env=cfg.app_env,
+    )
     sse_bus = SessionSSEBus()
     gateway = ThaiAiGatewayClient(settings=cfg, store=store, pii_vault=pii_vault)
     obs = ObservabilityManager(settings=cfg, store=store, sse_bus=sse_bus, pii_vault=pii_vault)
     nodes = AgentNodes(settings=cfg, store=store, pii_vault=pii_vault, gateway=gateway, obs=obs, sse_bus=sse_bus)
     graph = build_commerce_workflow(nodes=nodes, checkpoint_db_path=cfg.checkpoint_db_path)
+    line_client = LineOAClient(
+        adapter_mode=cfg.adapter_mode,
+        channel_access_token=cfg.line_channel_access_token,
+    )
     return AppRuntime(
         settings=cfg,
         store=store,
@@ -50,4 +61,5 @@ def create_runtime(settings: Settings | None = None) -> AppRuntime:
         obs=obs,
         nodes=nodes,
         graph=graph,
+        line_client=line_client,
     )

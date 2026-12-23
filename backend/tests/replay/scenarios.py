@@ -1,4 +1,4 @@
-"""Structured fixture definitions for all 12 LangGraph replay regression scenarios."""
+"""Structured fixture definitions for all 20 LangGraph replay regression scenarios."""
 
 from __future__ import annotations
 
@@ -17,4 +17,12 @@ REPLAY_SCENARIOS: List[Dict[str, str]] = [
     {"id": "S10", "name": "Damaged-item return in window + photo + LangGraph HITL interrupt/resume"},
     {"id": "S11", "name": "Proactive courier delay webhook -> LINE apology + SORRY100 voucher"},
     {"id": "S12", "name": "Shop daily THB budget exhaustion -> deterministic 0.00 THB template fallback"},
+    {"id": "S13", "name": "Live LINE OA webhook valid X-Line-Signature HMAC-SHA256 accepted"},
+    {"id": "S14", "name": "Live LINE OA webhook invalid/missing X-Line-Signature rejected (401)"},
+    {"id": "S15", "name": "Valid EMVCo PromptPay MiniQR TLV + CRC-16 passes pre-filter and pays"},
+    {"id": "S16", "name": "Tampered EMVCo MiniQR CRC-16 blocked locally at 0.00 THB"},
+    {"id": "S17", "name": "Local UNIQUE(trans_ref) replay blocked before paid slip API call"},
+    {"id": "S18", "name": "SlipProviderProtocol automatic failover from SlipOK to EasySlip v2"},
+    {"id": "S19", "name": "Fernet-encrypted SessionPiiVault persists ciphertext & reloads on restart"},
+    {"id": "S20", "name": "LINE OA image webhook downloads slip via Content API & replies Flex"},
 ]

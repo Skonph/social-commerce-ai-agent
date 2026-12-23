@@ -1,11 +1,134 @@
-"""LINE OA Flex Message builders for Product Value, Bundles, PromptPay QR, Receipts & Courier Alerts."""
+"""LINE OA Flex Message builders + Live Messaging API adapter (HMAC-SHA256, Reply/Push, Content API)."""
 
 from __future__ import annotations
 
-from typing import Any, Dict
+import base64
+import hashlib
+import hmac
+from typing import Any, Dict, List, Optional
+
+import httpx
 
 from ..schemas.channels import FlexMessagePayload
 from ..schemas.commerce import BundleQuoteResult, SlipVerificationResult, UnitEconomicsResult
+
+
+def verify_line_signature(
+    raw_body: bytes,
+    signature_header: Optional[str],
+    channel_secret: Optional[str],
+) -> bool:
+    """Verify LINE Messaging API `X-Line-Signature` using constant-time HMAC-SHA256."""
+    secret = (channel_secret or "").strip()
+    sig = (signature_header or "").strip()
+    if not secret or not sig:
+        return False
+    digest = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).digest()
+    expected = base64.b64encode(digest).decode("ascii")
+    return hmac.compare_digest(expected, sig)
+
+
+class LineOAClient:
+    """Adapter supporting `ADAPTER_MODE=mock` (zero-cost local/CI) and `live` LINE Messaging API."""
+
+    def __init__(
+        self,
+        adapter_mode: str = "mock",
+        channel_access_token: Optional[str] = None,
+        http_client: Optional[Any] = None,
+    ) -> None:
+        self.adapter_mode = (adapter_mode or "mock").strip().lower()
+        self.channel_access_token = (channel_access_token or "").strip()
+        self._http_client = http_client
+
+    def _auth_headers(self) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.channel_access_token}",
+            "Content-Type": "application/json",
+        }
+
+    def _build_messages(self, text: str, flex_cards: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+        msgs: List[Dict[str, Any]] = []
+        if text:
+            msgs.append({"type": "text", "text": text[:4900]})
+        for card in (flex_cards or [])[:4]:
+            msgs.append(
+                {
+                    "type": "flex",
+                    "altText": str(card.get("alt_text") or card.get("title") or "SiamGlow Update")[:400],
+                    "contents": card.get("raw_flex_json") or {"type": "bubble"},
+                }
+            )
+        return msgs[:5] or [{"type": "text", "text": "OK"}]
+
+    def reply_flex(
+        self,
+        reply_token: str,
+        text: str,
+        flex_cards: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        messages = self._build_messages(text, flex_cards)
+        if self.adapter_mode != "live" or not self.channel_access_token:
+            return {"mode": "mock", "action": "reply", "reply_token": reply_token, "messages_count": len(messages)}
+        body = {"replyToken": reply_token, "messages": messages}
+        if self._http_client is not None:
+            resp = self._http_client.post(
+                "https://api.line.me/v2/bot/message/reply",
+                headers=self._auth_headers(),
+                json=body,
+            )
+            resp.raise_for_status()
+            return {"mode": "live", "action": "reply", "status_code": resp.status_code, "messages_count": len(messages)}
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(
+                "https://api.line.me/v2/bot/message/reply",
+                headers=self._auth_headers(),
+                json=body,
+            )
+            resp.raise_for_status()
+            return {"mode": "live", "action": "reply", "status_code": resp.status_code, "messages_count": len(messages)}
+
+    def push_flex(
+        self,
+        to_user_id: str,
+        text: str,
+        flex_cards: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        messages = self._build_messages(text, flex_cards)
+        if self.adapter_mode != "live" or not self.channel_access_token:
+            return {"mode": "mock", "action": "push", "to": to_user_id, "messages_count": len(messages)}
+        body = {"to": to_user_id, "messages": messages}
+        if self._http_client is not None:
+            resp = self._http_client.post(
+                "https://api.line.me/v2/bot/message/push",
+                headers=self._auth_headers(),
+                json=body,
+            )
+            resp.raise_for_status()
+            return {"mode": "live", "action": "push", "status_code": resp.status_code, "messages_count": len(messages)}
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(
+                "https://api.line.me/v2/bot/message/push",
+                headers=self._auth_headers(),
+                json=body,
+            )
+            resp.raise_for_status()
+            return {"mode": "live", "action": "push", "status_code": resp.status_code, "messages_count": len(messages)}
+
+    def fetch_message_content(self, message_id: str) -> bytes:
+        """Download customer-uploaded bank slip or damage photo bytes via LINE Content API."""
+        if self.adapter_mode != "live" or not self.channel_access_token:
+            return b'{"amount_thb":"990.00","bank_name":"KBank K PLUS","qr_signature_valid":true}'
+        url = f"https://api-data.line.me/v2/bot/message/{message_id}/content"
+        headers = {"Authorization": f"Bearer {self.channel_access_token}"}
+        if self._http_client is not None:
+            resp = self._http_client.get(url, headers=headers)
+            resp.raise_for_status()
+            return resp.content
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(url, headers=headers)
+            resp.raise_for_status()
+            return resp.content
 
 
 def build_product_value_flex(econ: UnitEconomicsResult) -> Dict[str, Any]:

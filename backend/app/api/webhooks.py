@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
+from ..adapters.line_adapter import verify_line_signature
 from ..adapters.logistics_adapter import trigger_proactive_courier_delay
 from ..adapters.slip_verifier import build_preset_slip_payload, parse_uploaded_slip_bytes
 from ..graph.workflow import invoke_turn
@@ -250,5 +252,80 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
             },
         )
         return out
+
+    @router.post("/line/events")
+    async def line_official_events_webhook(request: Request) -> Dict[str, Any]:
+        """Official LINE Messaging API webhook with constant-time `X-Line-Signature` HMAC-SHA256 verification."""
+        raw_body = await request.body()
+        sig_header = request.headers.get("X-Line-Signature")
+        secret = runtime.settings.line_channel_secret
+        enforce_sig = runtime.settings.adapter_mode.strip().lower() == "live" or bool((secret or "").strip())
+        if enforce_sig and not verify_line_signature(raw_body, sig_header, secret):
+            raise HTTPException(status_code=401, detail="Invalid or missing X-Line-Signature")
+
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON webhook body: {exc}")
+
+        runtime.nodes.bind_loop(asyncio.get_running_loop())
+        events = payload.get("events") or []
+        results: List[Dict[str, Any]] = []
+
+        for event in events:
+            if event.get("type") != "message":
+                continue
+            source = event.get("source") or {}
+            line_user_id = str(source.get("userId") or "U_line_unknown")
+            message = event.get("message") or {}
+            msg_type = str(message.get("type") or "text")
+            reply_token = str(event.get("replyToken") or "")
+
+            sess = runtime.store.ensure_session(
+                session_id=f"line_{line_user_id}",
+                channel="line_oa",
+                line_user_id=line_user_id,
+            )
+            sid = sess["session_id"]
+
+            slip_payload = None
+            if msg_type == "text":
+                user_text = str(message.get("text") or "")
+            elif msg_type == "image":
+                msg_id = str(message.get("id") or "")
+                raw_img = await asyncio.to_thread(runtime.line_client.fetch_message_content, msg_id)
+                slip_payload = parse_uploaded_slip_bytes(raw_img, f"line_{msg_id}.jpg", order_id="ORD-SG-1001")
+                user_text = f"[LINE Image Slip: {msg_id}] ส่งสลิปโอนเงินค่ะ"
+            else:
+                continue
+
+            turn_in = _base_turn_input(
+                sid,
+                "line_oa",
+                user_text,
+                line_user_id=line_user_id,
+                order_id="ORD-SG-1001" if slip_payload else None,
+                slip_payload=slip_payload,
+            )
+            out = await asyncio.to_thread(invoke_turn, runtime.graph, sid, turn_in)
+            _persist_turn_messages(runtime, sid, "line_oa", user_text, out)
+
+            reply_text = str(out.get("assistant_reply") or "ได้รับข้อความเรียบร้อยค่ะ")
+            flex_cards = list(out.get("flex_messages") or [])
+            dispatch = None
+            if reply_token:
+                dispatch = await asyncio.to_thread(
+                    runtime.line_client.reply_flex, reply_token, reply_text, flex_cards
+                )
+            results.append(
+                {
+                    "session_id": sid,
+                    "message_type": msg_type,
+                    "reply_dispatched": dispatch,
+                    "slip_status": (out.get("tool_outputs") or {}).get("status") if slip_payload else None,
+                }
+            )
+
+        return {"status": "ok", "processed": len(results), "results": results}
 
     return router

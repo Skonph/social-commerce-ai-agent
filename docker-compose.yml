@@ -1,6 +1,6 @@
 services:
   thai-ai-gateway:
-    image: ghcr.io/skonph/thai-ai-gateway:1.3.0
+    image: ghcr.io/skonph/thai-ai-gateway:1.4.1
     container_name: sc-thai-ai-gateway
     ports:
       - "8001:8000"
@@ -27,6 +27,14 @@ services:
       - THAI_AI_GATEWAY_URL=http://thai-ai-gateway:8000
       - THAI_AI_GATEWAY_ADMIN_KEY=${THAI_AI_GATEWAY_ADMIN_KEY:-tgw-admin-change-me-in-prod}
       - GATEWAY_MODE=live
+      - ADAPTER_MODE=${ADAPTER_MODE:-mock}
+      - LINE_CHANNEL_SECRET=${LINE_CHANNEL_SECRET:-}
+      - LINE_CHANNEL_ACCESS_TOKEN=${LINE_CHANNEL_ACCESS_TOKEN:-}
+      - SLIP_PROVIDER=${SLIP_PROVIDER:-slipok}
+      - SLIPOK_BRANCH_ID=${SLIPOK_BRANCH_ID:-}
+      - SLIPOK_API_KEY=${SLIPOK_API_KEY:-}
+      - EASYSLIP_API_KEY=${EASYSLIP_API_KEY:-}
+      - PII_VAULT_FERNET_KEY=${PII_VAULT_FERNET_KEY:-}
       - SHOP_ID=${SHOP_ID:-shop_siamglow}
       - SHOP_DAILY_BUDGET_THB=${SHOP_DAILY_BUDGET_THB:-50.00}
       - DB_PATH=/app/data/commerce.db

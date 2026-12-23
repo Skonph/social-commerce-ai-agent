@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install backend & run unit + 12-scenario replay + security pen-test suite
+      - name: Install backend & run unit + 20-scenario replay + security pen-test suite
         working-directory: backend
         run: |
           pip install --upgrade pip

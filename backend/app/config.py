@@ -11,16 +11,29 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Social-Commerce Value & Trust AI Agent"
-    app_version: str = "0.1.0"
+    app_version: str = "1.1.0"
     app_env: str = "development"  # "development" | "production"
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     console_admin_key: Optional[str] = None
 
-    # Gateway (thai-ai-gateway v1.3.0)
+    # Gateway (thai-ai-gateway v1.4.1)
     thai_ai_gateway_url: str = "http://localhost:8001"
     thai_ai_gateway_admin_key: str = "tgw-admin-change-me-in-prod"
     gateway_mode: str = "embedded"  # "live" in Docker Compose | "embedded" in standalone pytest
     thb_per_usd: float = 34.5
+
+    # Sprint 3 Live Thai Pilot Adapters (default mock for zero-cost local dev & CI)
+    adapter_mode: str = "mock"  # "mock" | "live"
+    line_channel_secret: Optional[str] = None
+    line_channel_access_token: Optional[str] = None
+    slip_provider: str = "slipok"  # "slipok" | "easyslip"
+    slipok_branch_id: Optional[str] = None
+    slipok_api_key: Optional[str] = None
+    easyslip_api_key: Optional[str] = None
+
+    # Encrypted Session PII Vault (Fernet local/pilot; KMS envelope key ID in prod)
+    pii_vault_fernet_key: Optional[str] = None
+    pii_vault_kms_key_id: Optional[str] = None
 
     # Merchant & Policy Settings
     shop_id: str = "shop_siamglow"

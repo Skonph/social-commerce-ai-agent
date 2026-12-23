@@ -1,18 +1,33 @@
-"""12-Scenario Automated LangGraph Replay Regression Suite."""
+"""20-Scenario Automated LangGraph Replay Regression Suite."""
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 from pathlib import Path
 from typing import Any, Dict
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.adapters.line_adapter import LineOAClient
 from app.adapters.logistics_adapter import trigger_proactive_courier_delay
-from app.adapters.slip_verifier import build_preset_slip_payload
+from app.adapters.slip_verifier import (
+    EXPECTED_RECEIVER,
+    build_preset_slip_payload,
+    build_promptpay_miniqr,
+    parse_and_verify_miniqr,
+    verify_slip_with_providers,
+)
 from app.api.container import AppRuntime, create_runtime
-from app.api.webhooks import _base_turn_input
+from app.api.webhooks import _base_turn_input, create_webhooks_router
 from app.config import Settings
+from app.governance.pii_vault import SessionPiiVault
 from app.graph.workflow import invoke_turn, resume_hitl_turn
+from app.storage.sqlite_db import CommerceSQLiteStore
 from tests.replay.scenarios import REPLAY_SCENARIOS
 
 
@@ -248,3 +263,216 @@ def test_12_budget_exhaustion_graceful_degradation(tmp_path: Path) -> None:
     assert out["cost_thb"] == 0.0
     assert "budget_degraded_template" in out["visited_nodes"]
     assert "9.43" in out["assistant_reply"]
+
+
+def _sign_line_body(raw_body: bytes, secret: str) -> str:
+    return base64.b64encode(hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).digest()).decode("ascii")
+
+
+def _make_webhook_client(tmp_path: Path, **cfg_overrides: Any) -> tuple[TestClient, AppRuntime]:
+    cfg = Settings(
+        gateway_mode="embedded",
+        db_path=str(tmp_path / "commerce.db"),
+        checkpoint_db_path=str(tmp_path / "checkpoints.sqlite"),
+        **cfg_overrides,
+    )
+    rt = create_runtime(cfg)
+    app = FastAPI()
+    app.include_router(create_webhooks_router(rt))
+    return TestClient(app), rt
+
+
+def test_scenario_registry_has_20_cases() -> None:
+    assert len(REPLAY_SCENARIOS) >= 20
+
+
+def test_13_live_line_webhook_valid_hmac_signature(tmp_path: Path) -> None:
+    secret = "line-pilot-channel-secret-01"
+    client, _rt = _make_webhook_client(tmp_path, adapter_mode="live", line_channel_secret=secret)
+    body = json.dumps(
+        {
+            "events": [
+                {
+                    "type": "message",
+                    "replyToken": "rt_valid_01",
+                    "source": {"userId": "U_line_pilot_01"},
+                    "message": {"type": "text", "id": "m1", "text": "เซรั่ม 50ml คุ้มไหมคะ"},
+                }
+            ]
+        }
+    ).encode("utf-8")
+    sig = _sign_line_body(body, secret)
+    resp = client.post(
+        "/api/webhooks/line/events",
+        content=body,
+        headers={"Content-Type": "application/json", "X-Line-Signature": sig},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["processed"] == 1
+    assert data["results"][0]["message_type"] == "text"
+    assert data["results"][0]["reply_dispatched"] is not None
+
+
+def test_14_live_line_webhook_invalid_or_missing_hmac_rejected_401(tmp_path: Path) -> None:
+    secret = "line-pilot-channel-secret-02"
+    client, _rt = _make_webhook_client(tmp_path, adapter_mode="live", line_channel_secret=secret)
+    body = json.dumps({"events": []}).encode("utf-8")
+
+    missing = client.post("/api/webhooks/line/events", content=body, headers={"Content-Type": "application/json"})
+    assert missing.status_code == 401
+
+    bad = client.post(
+        "/api/webhooks/line/events",
+        content=body,
+        headers={"Content-Type": "application/json", "X-Line-Signature": "AAAAinvalid=="},
+    )
+    assert bad.status_code == 401
+
+
+def test_15_miniqr_valid_tlv_crc16_passes_prefilter_and_pays(tmp_path: Path) -> None:
+    rt = _make_runtime(tmp_path)
+    qr = build_promptpay_miniqr(bank_code="004", trans_ref="KBNK202612230001")
+    parsed = parse_and_verify_miniqr(qr)
+    assert parsed.valid is True
+    assert parsed.bank_code == "004"
+    assert parsed.trans_ref == "KBNK202612230001"
+
+    res, meta = verify_slip_with_providers(rt.store, "sess_replay", "cust_demo_nook", qr, order_id="ORD-SG-1001")
+    assert res.status == "PAID"
+    assert meta["provider_calls"] == 1
+    assert meta["saved_api_call"] is False
+    assert meta["provider_used"] == "slipok"
+    assert meta["failover_triggered"] is False
+
+
+def test_16_miniqr_tampered_crc16_blocked_at_zero_cost(tmp_path: Path) -> None:
+    rt = _make_runtime(tmp_path)
+    qr = build_promptpay_miniqr(bank_code="004", trans_ref="KBNK202612230002")
+    tampered = qr[:-1] + ("0" if qr[-1] != "0" else "1")
+
+    res, meta = verify_slip_with_providers(rt.store, "sess_replay", "cust_demo_nook", tampered, order_id="ORD-SG-1001")
+    assert res.status == "INVALID_OR_FAKE"
+    assert meta["provider_calls"] == 0
+    assert meta["saved_api_call"] is True
+    assert meta["provider_used"] == "local_miniqr_prefilter"
+    assert rt.store.get_order("ORD-SG-1001")["status"] == "AWAITING_PAYMENT"
+
+
+def test_17_local_unique_trans_ref_replay_blocked_before_paid_api(tmp_path: Path) -> None:
+    rt = _make_runtime(tmp_path)
+    qr = build_promptpay_miniqr(bank_code="014", trans_ref="SCB20261223REPLAY")
+    first, meta1 = verify_slip_with_providers(rt.store, "sess_replay", "cust_demo_nook", qr, order_id="ORD-SG-1001")
+    assert first.status == "PAID"
+    assert meta1["provider_calls"] == 1
+
+    second, meta2 = verify_slip_with_providers(rt.store, "sess_replay", "cust_demo_nook", qr, order_id="ORD-SG-1001")
+    assert second.status == "DUPLICATE_SLIP_REF"
+    assert meta2["provider_calls"] == 0
+    assert meta2["saved_api_call"] is True
+    assert meta2["provider_used"] == "local_trans_ref_dedup"
+
+
+def test_18_slip_provider_failover_slipok_to_easyslip(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    class _FailingPrimary:
+        provider_name = "slipok"
+
+        def verify_slip(self, qr_payload: str, order_id: str, expected_amount_thb: str) -> Dict[str, Any]:
+            raise RuntimeError("SlipOK upstream 503")
+
+    class _WorkingSecondary:
+        provider_name = "easyslip"
+
+        def verify_slip(self, qr_payload: str, order_id: str, expected_amount_thb: str) -> Dict[str, Any]:
+            return {
+                "trans_ref": "EASYFAILOVER001",
+                "order_id": order_id,
+                "amount_thb": expected_amount_thb,
+                "receiver_name": EXPECTED_RECEIVER,
+                "bank_name": "SCB EASY",
+                "timestamp_iso": datetime.now(timezone.utc).isoformat(),
+                "qr_signature_valid": True,
+            }
+
+    rt = _make_runtime(tmp_path)
+    qr = build_promptpay_miniqr(bank_code="004", trans_ref="EASYFAILOVER001")
+    res, meta = verify_slip_with_providers(
+        rt.store,
+        "sess_replay",
+        "cust_demo_nook",
+        qr,
+        order_id="ORD-SG-1001",
+        primary_provider=_FailingPrimary(),
+        failover_provider=_WorkingSecondary(),
+    )
+    assert res.status == "PAID"
+    assert meta["failover_triggered"] is True
+    assert meta["provider_used"] == "easyslip"
+
+
+def test_19_encrypted_pii_vault_persists_ciphertext_and_reloads_on_restart(tmp_path: Path) -> None:
+    db_file = str(tmp_path / "vault_persist.db")
+    fernet_secret = "pilot-strong-fernet-passphrase-2026"
+    store1 = CommerceSQLiteStore(db_path=db_file)
+    vault1 = SessionPiiVault(store=store1, fernet_key=fernet_secret, app_env="production")
+
+    raw = "ส่งที่ 99/12 ซอยสุขุมวิท 55 เขตวัฒนา กรุงเทพฯ 10110 โทร 081-234-5678"
+    masked, findings = vault1.mask_and_capture("sess_restart", raw)
+    assert "081-234-5678" not in masked
+    assert findings
+
+    # Raw DB entry contains ONLY Fernet ciphertext, never plaintext PII
+    entry = store1.load_pii_vault_entry("sess_restart")
+    assert entry is not None
+    assert "081-234-5678" not in entry["ciphertext"]
+    assert "99/12" not in entry["ciphertext"]
+
+    # Simulate cold backend restart with fresh RAM dict
+    store2 = CommerceSQLiteStore(db_path=db_file)
+    vault2 = SessionPiiVault(store=store2, fernet_key=fernet_secret, app_env="production")
+    assert vault2.has_pending_pii("sess_restart") is True
+    recovered = vault2.get_captured_fields("sess_restart")
+    assert recovered["thai_mobile"] == "081-234-5678"
+    assert "99/12" in recovered["shipping_address"]
+
+    # Production fail-closed without Fernet or KMS key
+    with pytest.raises(RuntimeError):
+        SessionPiiVault(store=store2, fernet_key=None, kms_key_id=None, app_env="production")
+
+
+def test_20_line_image_webhook_downloads_slip_and_replies_flex(tmp_path: Path) -> None:
+    secret = "line-img-secret-2026"
+    client, rt = _make_webhook_client(tmp_path, adapter_mode="mock", line_channel_secret=secret)
+    qr = build_promptpay_miniqr(bank_code="004", trans_ref="LINEIMG20261223")
+
+    class _FakeLineClient(LineOAClient):
+        def fetch_message_content(self, message_id: str) -> bytes:
+            return qr.encode("utf-8")
+
+    rt.line_client = _FakeLineClient(adapter_mode="mock")
+    body = json.dumps(
+        {
+            "events": [
+                {
+                    "type": "message",
+                    "replyToken": "rt_img_01",
+                    "source": {"userId": "U_line_img_01"},
+                    "message": {"type": "image", "id": "img_990"},
+                }
+            ]
+        }
+    ).encode("utf-8")
+    sig = _sign_line_body(body, secret)
+    resp = client.post(
+        "/api/webhooks/line/events",
+        content=body,
+        headers={"Content-Type": "application/json", "X-Line-Signature": sig},
+    )
+    assert resp.status_code == 200
+    out = resp.json()
+    assert out["processed"] == 1
+    assert out["results"][0]["slip_status"] == "PAID"
+    assert out["results"][0]["reply_dispatched"]["action"] == "reply"
+    assert rt.store.get_order("ORD-SG-1001")["status"] == "PAID"

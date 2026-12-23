@@ -167,6 +167,13 @@ class CommerceSQLiteStore:
                 degraded_turns_count INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS pii_vault_entries (
+                session_id TEXT PRIMARY KEY,
+                ciphertext TEXT NOT NULL,
+                key_id TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         self._conn.commit()
@@ -646,3 +653,27 @@ class CommerceSQLiteStore:
                 )
             self._conn.commit()
             return self.get_budget_status()
+
+    def save_pii_vault_entry(self, session_id: str, ciphertext: str, key_id: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO pii_vault_entries (session_id, ciphertext, key_id, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (session_id, ciphertext, key_id, utc_now_iso()),
+            )
+            self._conn.commit()
+
+    def load_pii_vault_entry(self, session_id: str) -> Optional[Dict[str, str]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT session_id, ciphertext, key_id, updated_at FROM pii_vault_entries WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def delete_pii_vault_entry(self, session_id: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM pii_vault_entries WHERE session_id = ?", (session_id,))
+            self._conn.commit()

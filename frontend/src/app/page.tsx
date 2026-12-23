@@ -151,7 +151,7 @@ export default function HomePage() {
                 SiamGlow Studio — Omnichannel Social-Commerce Value &amp; Trust AI Agent
               </h1>
               <p className="text-[11px] text-slate-400">
-                LangGraph HITL + Deterministic Decimal Math + OTel/Langfuse + <code className="text-emerald-300">thai-ai-gateway v1.3.0</code>
+                LangGraph HITL + Deterministic Decimal Math + OTel/Langfuse + <code className="text-emerald-300">thai-ai-gateway v1.4.1</code>
               </p>
             </div>
           </div>
@@ -165,7 +165,7 @@ export default function HomePage() {
               }`}
             >
               <Shield className="h-3 w-3" />
-              {state?.gateway.live_reachable ? "thai-ai-gateway v1.3.0 LIVE" : "PDPA Parity Mode"}
+              {state?.gateway.live_reachable ? "thai-ai-gateway v1.4.1 LIVE" : "PDPA Parity Mode"}
             </span>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ${

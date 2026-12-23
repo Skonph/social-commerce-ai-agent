@@ -88,7 +88,9 @@ jobs:
             --bundle "${BUNDLE}" \
             "${TAR}"
           tar -xzf "${TAR}" -C "${RUNNER_TEMP}" trivy
-          "${RUNNER_TEMP}/trivy" config --severity CRITICAL,HIGH --exit-code 1 --format table backend frontend docker-compose.yml
+          "${RUNNER_TEMP}/trivy" config --severity CRITICAL,HIGH --exit-code 1 --format table backend
+          "${RUNNER_TEMP}/trivy" config --severity CRITICAL,HIGH --exit-code 1 --format table frontend
+          "${RUNNER_TEMP}/trivy" config --severity CRITICAL,HIGH --exit-code 1 --format table docker-compose.yml
 
   frontend-typecheck-and-build:
     runs-on: ubuntu-latest

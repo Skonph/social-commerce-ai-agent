@@ -82,9 +82,9 @@ def create_console_router(runtime: AppRuntime) -> APIRouter:
 
     @router.post("/sessions")
     def create_session(request: Request, body: SessionCreateIn | None = None) -> Dict[str, Any]:
+        _require_console_admin(request, runtime)
         reset = body.reset_orders if body else True
         if reset:
-            _require_console_admin(request, runtime)
             runtime.store.update_budget_config(daily_cap_thb=runtime.settings.shop_daily_budget_thb, reset_spent=True)
             runtime.gateway.sync_shop_budget_cap(runtime.settings.shop_daily_budget_thb)
         sess = runtime.store.create_session(reset_orders=reset)
@@ -202,7 +202,7 @@ def _build_full_state(runtime: AppRuntime, session_id: str) -> Dict[str, Any]:
         "session": sess,
         "messages": runtime.store.list_messages(session_id),
         "orders": runtime.store.list_orders(sess["customer_id"]),
-        "crm_records": runtime.store.list_crm_records(),
+        "crm_records": runtime.store.list_crm_records(session_id=session_id),
         "pdpa_diffs": runtime.store.list_pdpa_diffs(session_id),
         "trace_spans": runtime.store.list_trace_spans(session_id),
         "return_case": runtime.store.get_return_case_for_session(session_id),

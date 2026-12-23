@@ -150,14 +150,20 @@ class SlipOKProvider:
         branch_id: Optional[str] = None,
         api_key: Optional[str] = None,
         http_client: Optional[Any] = None,
+        adapter_mode: str = "mock",
+        app_env: str = "development",
     ) -> None:
         self.branch_id = (branch_id or "").strip()
         self.api_key = (api_key or "").strip()
         self._http_client = http_client
+        self.adapter_mode = (adapter_mode or "mock").strip().lower()
+        self.app_env = (app_env or "development").strip().lower()
 
     def verify_slip(self, qr_payload: str, order_id: str, expected_amount_thb: str) -> Dict[str, Any]:
         parsed = parse_and_verify_miniqr(qr_payload)
         if not self.branch_id or not self.api_key:
+            if self.adapter_mode == "live" or self.app_env in ("prod", "production"):
+                raise RuntimeError("SlipOK credentials (SLIPOK_BRANCH_ID, SLIPOK_API_KEY) must be configured in live/production mode")
             return {
                 "trans_ref": parsed.trans_ref or f"SLIPOK-{uuid.uuid4().hex[:8].upper()}",
                 "order_id": order_id,
@@ -196,13 +202,23 @@ class EasySlipProvider:
 
     provider_name = "easyslip"
 
-    def __init__(self, api_key: Optional[str] = None, http_client: Optional[Any] = None) -> None:
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        http_client: Optional[Any] = None,
+        adapter_mode: str = "mock",
+        app_env: str = "development",
+    ) -> None:
         self.api_key = (api_key or "").strip()
         self._http_client = http_client
+        self.adapter_mode = (adapter_mode or "mock").strip().lower()
+        self.app_env = (app_env or "development").strip().lower()
 
     def verify_slip(self, qr_payload: str, order_id: str, expected_amount_thb: str) -> Dict[str, Any]:
         parsed = parse_and_verify_miniqr(qr_payload)
         if not self.api_key:
+            if self.adapter_mode == "live" or self.app_env in ("prod", "production"):
+                raise RuntimeError("EasySlip credential (EASYSLIP_API_KEY) must be configured in live/production mode")
             return {
                 "trans_ref": parsed.trans_ref or f"EASY-{uuid.uuid4().hex[:8].upper()}",
                 "order_id": order_id,
@@ -390,26 +406,35 @@ def build_preset_slip_payload(preset: str, order_id: str = "ORD-SG-1001") -> Dic
     }
 
 
-def parse_uploaded_slip_bytes(raw_bytes: bytes, filename: str, order_id: str) -> Dict[str, Any]:
-    """Extract slip fields from JSON payload, EMVCo MiniQR string, text metadata, or filename cues."""
+def parse_uploaded_slip_bytes(
+    raw_bytes: bytes,
+    filename: str,
+    order_id: str,
+    allow_demo_fallback: bool = True,
+) -> Dict[str, Any]:
+    """Extract slip fields from JSON payload, EMVCo MiniQR string, or (demo-only) filename cues.
+
+    When `allow_demo_fallback=False` (live/production mode), unrecognized or raw binary image bytes
+    strictly fail closed (`qr_signature_valid=False`, `amount_thb="0.00"`) — NEVER default to PAID.
+    """
     text_probe = ""
     try:
         text_probe = raw_bytes.decode("utf-8", errors="ignore").strip()
         if text_probe.startswith("{"):
             parsed = json.loads(text_probe)
             parsed.setdefault("order_id", order_id)
-            parsed.setdefault("receiver_name", EXPECTED_RECEIVER)
+            parsed.setdefault("receiver_name", EXPECTED_RECEIVER if allow_demo_fallback else "")
             parsed.setdefault("bank_name", "PromptPay Slip")
             parsed.setdefault("timestamp_iso", datetime.now(timezone.utc).isoformat())
-            parsed.setdefault("qr_signature_valid", True)
+            parsed.setdefault("qr_signature_valid", False)
             return parsed
         if text_probe.startswith("00") and "6304" in text_probe:
             mq = parse_and_verify_miniqr(text_probe)
             return {
                 "trans_ref": mq.trans_ref or "INVALID-QR",
                 "order_id": order_id,
-                "amount_thb": "990.00" if mq.valid else "0.00",
-                "receiver_name": EXPECTED_RECEIVER if mq.valid else "Invalid MiniQR",
+                "amount_thb": "990.00" if (mq.valid and allow_demo_fallback) else "0.00",
+                "receiver_name": EXPECTED_RECEIVER if (mq.valid and allow_demo_fallback) else "Invalid MiniQR",
                 "bank_name": f"Bank-{mq.bank_code or '000'}",
                 "timestamp_iso": datetime.now(timezone.utc).isoformat(),
                 "qr_signature_valid": mq.valid,
@@ -417,6 +442,17 @@ def parse_uploaded_slip_bytes(raw_bytes: bytes, filename: str, order_id: str) ->
             }
     except Exception:
         pass
+
+    if not allow_demo_fallback:
+        return {
+            "trans_ref": "UNVERIFIED-IMAGE",
+            "order_id": order_id,
+            "amount_thb": "0.00",
+            "receiver_name": "Unverified Image",
+            "bank_name": "Unknown",
+            "timestamp_iso": datetime.now(timezone.utc).isoformat(),
+            "qr_signature_valid": False,
+        }
 
     lower_name = (filename or "").lower() + " " + text_probe.lower()
     if "fake" in lower_name or "tamper" in lower_name:

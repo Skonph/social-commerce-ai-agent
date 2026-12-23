@@ -83,6 +83,8 @@ class SessionPiiVault:
             resolved_key = Fernet.generate_key()
             self._key_id = self._kms_key_id or "fernet:ephemeral-dev"
         self._fernet = Fernet(resolved_key)
+        if self._store is not None:
+            self._store.bind_cipher(self._fernet)
 
     def _persist_bucket(self, session_id: str, bucket: Dict[str, str]) -> None:
         if self._store is None or _is_ephemeral_session(session_id) or not bucket:
@@ -186,13 +188,14 @@ class SessionPiiVault:
         with self._lock:
             self._vault.pop(session_id, None)
             if self._store is not None:
-                self._store.delete_pii_vault_entry(session_id)
+                self._store.erase_session_pii(session_id)
 
     def rehydrate_for_crm(self, session_id: str, customer_id: str, order_id: str, store: CommerceSQLiteStore) -> List[str]:
-        """Write re-hydrated PII strictly into encrypted/local CRM persistence — never to LLM or OTel."""
+        """Write re-hydrated PII strictly into Fernet-encrypted CRM persistence — never to LLM or OTel."""
         data = self._load_session_bucket(session_id)
         if not data:
             return []
+        store.bind_cipher(self._fernet)
         store.write_crm_record(session_id=session_id, customer_id=customer_id, order_id=order_id, rehydrated_data=data)
         return sorted(data.keys())
 

@@ -1,27 +1,76 @@
-"""Omnichannel webhook routes: TikTok Comment/DM, LINE OA messages, Slip Upload, Damage Photo & Courier Delay."""
+"""Omnichannel webhook routes: hardened Simulator endpoints (SC-F-01) + live LINE OA Messaging API (SC-F-02, SC-F-07)."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
-from ..adapters.line_adapter import verify_line_signature
+from ..adapters.line_adapter import build_payment_receipt_flex, verify_line_signature
 from ..adapters.logistics_adapter import trigger_proactive_courier_delay
-from ..adapters.slip_verifier import build_preset_slip_payload, parse_uploaded_slip_bytes
+from ..adapters.slip_verifier import (
+    EasySlipProvider,
+    SlipOKProvider,
+    build_preset_slip_payload,
+    parse_uploaded_slip_bytes,
+    verify_slip_with_providers,
+)
 from ..graph.workflow import invoke_turn
 from ..schemas.channels import LineMessageIn, TikTokCommentIn, TikTokDmIn
+from .console import _require_console_admin
 from .container import AppRuntime
+
+MAX_SLIP_UPLOAD_BYTES = 5 * 1024 * 1024
+ALLOWED_SLIP_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".json", ".txt"}
+MAX_WEBHOOK_BODY_BYTES = 1 * 1024 * 1024
 
 
 class LogisticsDelayIn(BaseModel):
     session_id: str
     order_id: str = "ORD-SG-1002"
     delay_hours: int = 28
+
+
+def _is_production(runtime: AppRuntime) -> bool:
+    return runtime.settings.app_env.strip().lower() in ("prod", "production")
+
+
+def _guard_simulator_route(request: Request, runtime: AppRuntime) -> None:
+    """Block unauthenticated demo/simulator webhooks in production & enforce console key when configured (SC-F-01)."""
+    if _is_production(runtime):
+        raise HTTPException(status_code=403, detail="Simulator webhook disabled in production")
+    _require_console_admin(request, runtime)
+
+
+def _resolve_pending_order_id(runtime: AppRuntime, customer_id: str) -> str:
+    orders = runtime.store.list_orders(customer_id)
+    for ord_row in orders:
+        if ord_row.get("status") == "AWAITING_PAYMENT":
+            return str(ord_row["order_id"])
+    return str(orders[0]["order_id"]) if orders else "ORD-SG-1001"
+
+
+def _build_slip_providers(runtime: AppRuntime):
+    cfg = runtime.settings
+    slipok = SlipOKProvider(
+        branch_id=cfg.slipok_branch_id,
+        api_key=cfg.slipok_api_key,
+        adapter_mode=cfg.adapter_mode,
+        app_env=cfg.app_env,
+    )
+    easyslip = EasySlipProvider(
+        api_key=cfg.easyslip_api_key,
+        adapter_mode=cfg.adapter_mode,
+        app_env=cfg.app_env,
+    )
+    if cfg.slip_provider.strip().lower() == "easyslip":
+        return easyslip, slipok
+    return slipok, easyslip
 
 
 def _base_turn_input(
@@ -93,6 +142,7 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
 
     @router.post("/tiktok/comment")
     async def tiktok_comment(body: TikTokCommentIn, request: Request) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(body.session_id, channel="tiktok_comment", tiktok_handle=body.handle)
         sid = sess["session_id"]
@@ -113,7 +163,8 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
         }
 
     @router.post("/tiktok/dm")
-    async def tiktok_dm(body: TikTokDmIn) -> Dict[str, Any]:
+    async def tiktok_dm(body: TikTokDmIn, request: Request) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(body.session_id, channel="tiktok_dm", tiktok_handle=body.handle)
         sid = sess["session_id"]
@@ -131,7 +182,8 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
         }
 
     @router.post("/line")
-    async def line_message(body: LineMessageIn) -> Dict[str, Any]:
+    async def line_message(body: LineMessageIn, request: Request) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(body.session_id, channel="line_oa", line_user_id=body.line_user_id)
         sid = sess["session_id"]
@@ -163,12 +215,14 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
 
     @router.post("/line/slip")
     async def line_upload_slip(
+        request: Request,
         session_id: Optional[str] = Form(default=None),
         order_id: str = Form(default="ORD-SG-1001"),
         preset_slip: Optional[str] = Form(default=None),
         customer_note: str = Form(default="ส่งสลิปโอนเงินแล้วค่ะ"),
         file: Optional[UploadFile] = File(default=None),
     ) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(session_id, channel="line_oa", line_user_id="U_line_nook_001")
         sid = sess["session_id"]
@@ -177,8 +231,16 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
             slip_payload = build_preset_slip_payload(preset_slip, order_id=order_id)
             label = f"[Uploaded Bank Slip Preset: {preset_slip}] {customer_note}"
         elif file is not None:
+            _, ext = os.path.splitext((file.filename or "").lower())
+            if ext and ext not in ALLOWED_SLIP_EXTENSIONS:
+                raise HTTPException(status_code=400, detail=f"Unsupported slip file extension: {ext}")
             raw_bytes = await file.read()
-            slip_payload = parse_uploaded_slip_bytes(raw_bytes, file.filename or "slip.jpg", order_id=order_id)
+            if len(raw_bytes) > MAX_SLIP_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail=f"Slip file exceeds maximum size ({MAX_SLIP_UPLOAD_BYTES} bytes)")
+            allow_demo = runtime.settings.adapter_mode.strip().lower() != "live"
+            slip_payload = parse_uploaded_slip_bytes(
+                raw_bytes, file.filename or "slip.jpg", order_id=order_id, allow_demo_fallback=allow_demo
+            )
             label = f"[Uploaded Bank Slip File: {file.filename}] {customer_note}"
         else:
             raise HTTPException(status_code=400, detail="Provide either preset_slip or multipart file upload")
@@ -201,11 +263,13 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
 
     @router.post("/line/damage-photo")
     async def line_upload_damage_photo(
+        request: Request,
         session_id: Optional[str] = Form(default=None),
         order_id: str = Form(default="ORD-SG-1003"),
         note: str = Form(default="ขวดเซรั่มหัวปั๊มแตกตอนเปิดกล่อง ขอเคลมเปลี่ยนขวดใหม่ค่ะ"),
         photo_ref: str = Form(default="broken_pump_evidence.jpg"),
     ) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(session_id, channel="line_oa", line_user_id="U_line_nook_001")
         sid = sess["session_id"]
@@ -228,7 +292,8 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
         }
 
     @router.post("/logistics/delay")
-    async def logistics_delay_webhook(body: LogisticsDelayIn) -> Dict[str, Any]:
+    async def logistics_delay_webhook(body: LogisticsDelayIn, request: Request) -> Dict[str, Any]:
+        _guard_simulator_route(request, runtime)
         runtime.nodes.bind_loop(asyncio.get_running_loop())
         sess = runtime.store.ensure_session(body.session_id, channel="line_oa", line_user_id="U_line_nook_001")
         sid = sess["session_id"]
@@ -255,11 +320,13 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
 
     @router.post("/line/events")
     async def line_official_events_webhook(request: Request) -> Dict[str, Any]:
-        """Official LINE Messaging API webhook with constant-time `X-Line-Signature` HMAC-SHA256 verification."""
+        """Official LINE Messaging API webhook: HMAC-SHA256, body cap, eventId dedup & fail-closed slip providers."""
         raw_body = await request.body()
+        if len(raw_body) > MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(status_code=413, detail=f"Webhook payload exceeds maximum size ({MAX_WEBHOOK_BODY_BYTES} bytes)")
         sig_header = request.headers.get("X-Line-Signature")
         secret = runtime.settings.line_channel_secret
-        enforce_sig = runtime.settings.adapter_mode.strip().lower() == "live" or bool((secret or "").strip())
+        enforce_sig = runtime.settings.adapter_mode.strip().lower() == "live" or _is_production(runtime) or bool((secret or "").strip())
         if enforce_sig and not verify_line_signature(raw_body, sig_header, secret):
             raise HTTPException(status_code=401, detail="Invalid or missing X-Line-Signature")
 
@@ -273,6 +340,11 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
         results: List[Dict[str, Any]] = []
 
         for event in events:
+            event_id = str(event.get("webhookEventId") or "").strip()
+            if event_id and not runtime.store.mark_webhook_event_if_new(event_id):
+                results.append({"webhook_event_id": event_id, "duplicate": True})
+                continue
+
             if event.get("type") != "message":
                 continue
             source = event.get("source") or {}
@@ -287,31 +359,55 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
                 line_user_id=line_user_id,
             )
             sid = sess["session_id"]
+            cid = sess["customer_id"]
 
-            slip_payload = None
             if msg_type == "text":
                 user_text = str(message.get("text") or "")
+                turn_in = _base_turn_input(sid, "line_oa", user_text, line_user_id=line_user_id)
+                out = await asyncio.to_thread(invoke_turn, runtime.graph, sid, turn_in)
+                _persist_turn_messages(runtime, sid, "line_oa", user_text, out)
+                reply_text = str(out.get("assistant_reply") or "ได้รับข้อความเรียบร้อยค่ะ")
+                flex_cards = list(out.get("flex_messages") or [])
+                slip_status = None
+                provider_meta = None
             elif msg_type == "image":
                 msg_id = str(message.get("id") or "")
                 raw_img = await asyncio.to_thread(runtime.line_client.fetch_message_content, msg_id)
-                slip_payload = parse_uploaded_slip_bytes(raw_img, f"line_{msg_id}.jpg", order_id="ORD-SG-1001")
-                user_text = f"[LINE Image Slip: {msg_id}] ส่งสลิปโอนเงินค่ะ"
+                target_order_id = _resolve_pending_order_id(runtime, cid)
+                qr_text = raw_img.decode("utf-8", errors="ignore").strip()
+                primary_p, secondary_p = _build_slip_providers(runtime)
+                pending_fields = list(runtime.pii_vault.get_captured_fields(sid).keys())
+                slip_res, provider_meta = await asyncio.to_thread(
+                    verify_slip_with_providers,
+                    runtime.store,
+                    sid,
+                    cid,
+                    qr_text,
+                    target_order_id,
+                    primary_p,
+                    secondary_p,
+                    pending_fields,
+                )
+                if slip_res.status == "PAID":
+                    runtime.pii_vault.rehydrate_for_crm(sid, cid, target_order_id, runtime.store)
+                    flex_cards = [build_payment_receipt_flex(slip_res)]
+                else:
+                    flex_cards = []
+                slip_status = slip_res.status
+                reply_text = slip_res.reason
+                user_text = f"[LINE Image Slip: {msg_id}]"
+                runtime.store.append_message(session_id=sid, channel="line_oa", role="user", content=user_text)
+                runtime.store.append_message(
+                    session_id=sid,
+                    channel="line_oa",
+                    role="assistant",
+                    content=reply_text,
+                    flex_cards=flex_cards,
+                    metadata={"slip_status": slip_status, "order_id": target_order_id, **(provider_meta or {})},
+                )
             else:
                 continue
 
-            turn_in = _base_turn_input(
-                sid,
-                "line_oa",
-                user_text,
-                line_user_id=line_user_id,
-                order_id="ORD-SG-1001" if slip_payload else None,
-                slip_payload=slip_payload,
-            )
-            out = await asyncio.to_thread(invoke_turn, runtime.graph, sid, turn_in)
-            _persist_turn_messages(runtime, sid, "line_oa", user_text, out)
-
-            reply_text = str(out.get("assistant_reply") or "ได้รับข้อความเรียบร้อยค่ะ")
-            flex_cards = list(out.get("flex_messages") or [])
             dispatch = None
             if reply_token:
                 dispatch = await asyncio.to_thread(
@@ -322,7 +418,8 @@ def create_webhooks_router(runtime: AppRuntime) -> APIRouter:
                     "session_id": sid,
                     "message_type": msg_type,
                     "reply_dispatched": dispatch,
-                    "slip_status": (out.get("tool_outputs") or {}).get("status") if slip_payload else None,
+                    "slip_status": slip_status,
+                    "provider_meta": provider_meta,
                 }
             )
 

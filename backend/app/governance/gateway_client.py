@@ -154,6 +154,45 @@ class ThaiAiGatewayClient:
         except Exception:
             pass
 
+    def _record_diff_safe(
+        self,
+        session_id: str,
+        turn_id: str,
+        raw_user_text: str,
+        masked_text: str,
+        findings: List[PiiFinding],
+        gateway_mode: str,
+        gateway_action: str,
+        audit_hash: str,
+        cost_thb: float,
+    ) -> None:
+        is_prod = self.settings.app_env.strip().lower() in ("prod", "production")
+        safe_raw = "[REDACTED_IN_PROD]" if is_prod else raw_user_text
+        safe_findings = (
+            [
+                PiiFinding(
+                    entity_type=f.entity_type,
+                    raw_preview=f"sha256:{hashlib.sha256(f.raw_preview.encode('utf-8')).hexdigest()[:12]}",
+                    masked_value=f.masked_value,
+                    action=f.action,
+                )
+                for f in findings
+            ]
+            if is_prod
+            else findings
+        )
+        diff = PdpaDiffEvent(
+            turn_id=turn_id,
+            raw_text=safe_raw,
+            masked_text=masked_text,
+            findings=safe_findings,
+            gateway_mode=gateway_mode,
+            gateway_action=gateway_action,
+            audit_hash=audit_hash,
+            cost_thb=cost_thb,
+        )
+        self.store.record_pdpa_diff(session_id, turn_id, diff.model_dump())
+
     def screen_and_synthesize(
         self,
         session_id: str,
@@ -170,9 +209,10 @@ class ThaiAiGatewayClient:
         if budget.degraded:
             self.store.add_budget_spend(0.0, degraded=True)
             audit_hash = hashlib.sha256(f"{turn_id}|BUDGET_429|{vault_masked}".encode()).hexdigest()
-            diff = PdpaDiffEvent(
+            self._record_diff_safe(
+                session_id=session_id,
                 turn_id=turn_id,
-                raw_text=raw_user_text,
+                raw_user_text=raw_user_text,
                 masked_text=vault_masked,
                 findings=vault_findings,
                 gateway_mode=self.settings.gateway_mode,
@@ -180,7 +220,6 @@ class ThaiAiGatewayClient:
                 audit_hash=audit_hash,
                 cost_thb=0.0,
             )
-            self.store.record_pdpa_diff(session_id, turn_id, diff.model_dump())
             return GatewayCallResult(
                 text="",
                 masked_prompt=vault_masked,
@@ -248,17 +287,17 @@ class ThaiAiGatewayClient:
                         audit_hash = str(gov.get("audit_chain", {}).get("record_hash") or uuid.uuid4().hex)
                         action = str(gov.get("action") or "ALLOWED")
                         self.store.add_budget_spend(cost_thb, degraded=False)
-                        diff = PdpaDiffEvent(
+                        self._record_diff_safe(
+                            session_id=session_id,
                             turn_id=turn_id,
-                            raw_text=raw_user_text,
+                            raw_user_text=raw_user_text,
                             masked_text=gw_sanitized,
                             findings=combined_findings,
-                            gateway_mode="live_thai_ai_gateway_v1.3.0",
+                            gateway_mode="live_thai_ai_gateway_v1.4.1",
                             gateway_action=action,
                             audit_hash=audit_hash,
                             cost_thb=cost_thb,
                         )
-                        self.store.record_pdpa_diff(session_id, turn_id, diff.model_dump())
                         return GatewayCallResult(
                             text=grounded_draft,
                             masked_prompt=gw_sanitized,
@@ -266,7 +305,7 @@ class ThaiAiGatewayClient:
                             cost_thb=cost_thb,
                             audit_hash=audit_hash,
                             gateway_action=action,
-                            gateway_mode="live_thai_ai_gateway_v1.3.0",
+                            gateway_mode="live_thai_ai_gateway_v1.4.1",
                             budget_exhausted=False,
                         )
                 except Exception:
@@ -276,9 +315,10 @@ class ThaiAiGatewayClient:
         cost_thb = round(0.18 + min(0.24, len(vault_masked) * 0.0012), 4)
         audit_hash = hashlib.sha256(f"{turn_id}|ALLOWED|{vault_masked}".encode()).hexdigest()
         self.store.add_budget_spend(cost_thb, degraded=False)
-        diff = PdpaDiffEvent(
+        self._record_diff_safe(
+            session_id=session_id,
             turn_id=turn_id,
-            raw_text=raw_user_text,
+            raw_user_text=raw_user_text,
             masked_text=vault_masked,
             findings=vault_findings,
             gateway_mode="embedded_gateway_parity",
@@ -286,7 +326,6 @@ class ThaiAiGatewayClient:
             audit_hash=audit_hash,
             cost_thb=cost_thb,
         )
-        self.store.record_pdpa_diff(session_id, turn_id, diff.model_dump())
         return GatewayCallResult(
             text=grounded_draft,
             masked_prompt=vault_masked,

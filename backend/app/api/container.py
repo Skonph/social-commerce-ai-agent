@@ -30,6 +30,12 @@ class AppRuntime:
 
 def create_runtime(settings: Settings | None = None) -> AppRuntime:
     cfg = settings or get_settings()
+    if cfg.app_env.strip().lower() in ("prod", "production"):
+        gw_admin = (cfg.thai_ai_gateway_admin_key or "").strip()
+        if not gw_admin or gw_admin == "tgw-admin-change-me-in-prod":
+            raise RuntimeError(
+                "THAI_AI_GATEWAY_ADMIN_KEY must be set to a strong non-default value when APP_ENV=production"
+            )
     cfg.ensure_data_dirs()
     store = CommerceSQLiteStore(
         db_path=cfg.db_path,

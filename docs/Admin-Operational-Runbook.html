@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Social-Commerce AI Agent — Admin Operational Runbook (v1.1.0)</title>
+  <style>
+    :root { --bg:#f8fafc; --surface:#fff; --navy:#0f172a; --slate:#1e293b; --border:#cbd5e1; --emerald:#059669; --amber:#b45309; --code-bg:#0f172a; --code-fg:#e2e8f0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif; background:var(--bg); color:var(--navy); line-height:1.6; font-size:14px; }
+    header { background:var(--navy); color:#fff; padding:20px 28px; border-bottom:3px solid var(--emerald); }
+    header h1 { margin:0; font-size:20px; }
+    header p { margin:4px 0 0; font-size:12.5px; color:#cbd5e1; }
+    .layout { max-width:1320px; margin:0 auto; padding:24px 20px 60px; display:grid; grid-template-columns:260px 1fr; gap:24px; align-items:start; }
+    aside { position:sticky; top:16px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px; }
+    aside a { display:block; color:var(--slate); text-decoration:none; font-size:13px; padding:5px 8px; border-radius:6px; }
+    aside a:hover { background:#e2e8f0; }
+    section.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px 22px; margin-bottom:18px; }
+    h2 { margin:0 0 10px; font-size:17px; border-bottom:1px solid #e2e8f0; padding-bottom:6px; }
+    pre { background:var(--code-bg); color:var(--code-fg); padding:12px 14px; border-radius:8px; overflow-x:auto; font-size:12.5px; }
+    table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+    th, td { border:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; }
+    th { background:var(--slate); color:#fff; }
+    code { background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+    pre code { background:none; padding:0; }
+    @media (max-width:900px) { .layout { grid-template-columns:1fr; } aside { position:static; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Social-Commerce Value &amp; Trust AI Agent — Admin Operational Runbook (v1.1.0)</h1>
+    <p>Live Thai Pilot Onboarding, SlipOK/EasySlip Failover, Encrypted PII Vault Rotation, Payment-Fraud IR &amp; 72-Hour PDPC SLA</p>
+  </header>
+  <div class="layout">
+    <aside>
+      <nav>
+        <a href="#sec0">0. Local Compose Quickstart</a>
+        <a href="#sec1">1. Live LINE OA Onboarding</a>
+        <a href="#sec2">2. SlipOK &amp; EasySlip Failover</a>
+        <a href="#sec3">3. Fernet/KMS PII Vault &amp; Erasure</a>
+        <a href="#sec4">4. Shop Daily THB Budget Cap</a>
+        <a href="#sec5">5. HITL &amp; 7-Day Return Policy</a>
+        <a href="#sec6">6. Live Thai Pilot Go-Live Gate</a>
+        <a href="#sec7">7. AWS Bangkok Production Rollout</a>
+        <a href="#sec8">8. UAT &amp; Attestation Bundle SOP</a>
+        <a href="#sec9">9. Fraud IR &amp; 72h PDPC Breach SLA</a>
+        <a href="#sec10">10. Day-2 Observability &amp; Rollback</a>
+      </nav>
+    </aside>
+    <main>
+      <section class="card" id="sec0">
+        <h2>0. Local Compose Quickstart &amp; Gateway Health Check</h2>
+        <pre><code>cp -n .env.example .env
+# Set THAI_AI_GATEWAY_ADMIN_KEY &amp; PII_VAULT_FERNET_KEY before APP_ENV=production
+docker compose up -d --build
+curl -sf http://localhost:8001/health &amp;&amp; curl -sf http://localhost:8000/health</code></pre>
+      </section>
+      <section class="card" id="sec1">
+        <h2>1. Live LINE OA Onboarding (<code>ADAPTER_MODE=live</code>)</h2>
+        <p>Configure <code>LINE_CHANNEL_SECRET</code> and <code>LINE_CHANNEL_ACCESS_TOKEN</code> via Secrets Manager / SSM. Point LINE Developers Console Webhook URL to <code>https://&lt;pilot-domain&gt;/api/webhooks/line/events</code>. Constant-time <code>X-Line-Signature</code> HMAC-SHA256 verification and 24h <code>webhookEventId</code> deduplication are enforced automatically.</p>
+      </section>
+      <section class="card" id="sec2">
+        <h2>2. SlipOK Primary &amp; EasySlip v2 Failover Operations</h2>
+        <p>Every incoming slip runs our <strong>0.00 THB local EMVCo PromptPay MiniQR TLV + CRC-16 + <code>UNIQUE(trans_ref)</code> pre-filter</strong> before hitting paid APIs. Set <code>SLIP_PROVIDER=slipok</code> (primary) with <code>SLIPOK_BRANCH_ID</code>/<code>SLIPOK_API_KEY</code> and configure <code>EASYSLIP_API_KEY</code> for automatic failover. Missing credentials fail closed in <code>live</code>/<code>production</code> mode (never auto-approve).</p>
+      </section>
+      <section class="card" id="sec3">
+        <h2>3. Fernet / KMS PII Vault Rotation &amp; PDPA Right-to-Erasure</h2>
+        <p>Both <code>pii_vault_entries</code> and <code>crm_records</code> store Fernet-encrypted ciphertext only; <code>pdpa_diffs</code> redacts <code>raw_text</code> and hashes <code>raw_preview</code> in production. Execute <code>vault.clear_session(session_id)</code> to fulfill PDPA erasure requests across vault, CRM, diffs, and chat history.</p>
+      </section>
+      <section class="card" id="sec4">
+        <h2>4. Shop Daily THB Budget Cap &amp; Zero-Cost Degraded Mode</h2>
+        <p>Adjust per-shop caps via <code>POST /api/admin/shop-budget</code> (protected by <code>X-Console-Admin-Key</code>). When daily spend reaches the cap or gateway returns <code>429</code>, the agent degrades cleanly to <code>0.00 THB</code> deterministic pricing/WISMO templates.</p>
+      </section>
+      <section class="card" id="sec5">
+        <h2>5. Owner HITL Approval Queue &amp; 7-Day Return Policy Governance</h2>
+        <p>Claims outside the 7-day delivery window decline automatically with <code>POLICY-RET-7D</code>. In-window damaged-item claims pause LangGraph at <code>interrupt()</code> until an authenticated owner resolves via <code>POST /api/hitl/{session_id}/decision</code>.</p>
+      </section>
+      <section class="card" id="sec6">
+        <h2>6. Live Thai Pilot Go-Live Hardening Gate (<code>SAR-SC-2026-1223-001</code>)</h2>
+        <table>
+          <thead><tr><th>Finding</th><th>Control Enforced</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td><code>SC-F-01</code></td><td>Simulator webhooks return <code>403</code> in prod &amp; require <code>X-Console-Admin-Key</code> when set</td><td>CLOSED</td></tr>
+            <tr><td><code>SC-F-02</code></td><td>Live LINE image webhook wired to <code>verify_slip_with_providers()</code>; random JPEG fails closed</td><td>CLOSED</td></tr>
+            <tr><td><code>SC-F-03</code></td><td><code>POST /api/sessions</code> auth enforced; CRM scoped by <code>session_id</code>; default gateway admin key rejected in prod</td><td>CLOSED</td></tr>
+            <tr><td><code>SC-F-04</code></td><td><code>crm_records</code> Fernet-encrypted; <code>pdpa_diffs</code> redacted in prod; full <code>clear_session()</code> erasure</td><td>CLOSED</td></tr>
+            <tr><td><code>SC-F-05</code></td><td>Non-root UID <code>10001</code> Dockerfiles, <code>tests/</code> excluded, Cosign-verified <code>trivy config</code> CI gate</td><td>CLOSED</td></tr>
+            <tr><td><code>SC-F-06/07</code></td><td>Fail-closed slip keys in live/prod, <code>5 MB</code> upload cap, <code>1 MB</code> webhook cap, <code>webhookEventId</code> dedup, security headers</td><td>CLOSED</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="card" id="sec7">
+        <h2>7. AWS Bangkok (<code>ap-southeast-7</code>) Production Rollout</h2>
+        <p>Follow <code>docs/aws-bangkok-production-blueprint.md</code> to swap SQLite for Aurora PostgreSQL (<code>AsyncPostgresSaver</code> + <code>pgvector</code>), ElastiCache Valkey SSE Pub/Sub, SQS FIFO webhook buffer, AWS KMS envelope encryption, and S3 Object Lock WORM (<code>90–730d</code>).</p>
+      </section>
+      <section class="card" id="sec8">
+        <h2>8. UAT Execution &amp; Compliance Attestation Bundle SOP</h2>
+        <pre><code>python3 scripts/export_uat_attestation.py \
+  --mode hydrate \
+  --ci-run "&lt;CI_RUN_ID&gt;" \
+  --gateway-image "ghcr.io/&lt;org&gt;/thai-ai-gateway:&lt;tag&gt;" \
+  --out ./out/Social-Commerce-UAT-Attested-$(date +%F).xlsx \
+  --bundle-dir ./out/pilot-bundle-$(date +%F)</code></pre>
+      </section>
+      <section class="card" id="sec9">
+        <h2>9. Payment-Fraud Incident Response &amp; 72-Hour PDPC Breach SLA</h2>
+        <table>
+          <thead><tr><th>Timeline</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><strong>T+0 – T+1 hr</strong></td><td>Rotate <code>LINE_CHANNEL_SECRET</code>, slip API keys, <code>CONSOLE_ADMIN_KEY</code>, and <code>THAI_AI_GATEWAY_ADMIN_KEY</code>; freeze affected orders.</td></tr>
+            <tr><td><strong>T+1 – T+24 hr</strong></td><td>Audit <code>verified_slips</code>, gateway CCA Sec. 26 SHA-256 chain, and OTel traces for zero raw PII leakage.</td></tr>
+            <tr><td><strong>T+24 – T+72 hr</strong></td><td>If personal data rights/freedoms are at risk, notify Thailand <strong>PDPC within 72 hours</strong> per PDPA B.E. 2562 Sec. 37(4).</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="card" id="sec10">
+        <h2>10. Day-2 Observability &amp; Rollback</h2>
+        <p>Verify <code>GET /health</code>, Langfuse/OTel span scrubbing, and container image digests before rollout. Roll back to the prior immutable image tag if slip false-reject rates spike or gateway error rate exceeds 1%.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

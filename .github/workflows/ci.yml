@@ -67,6 +67,28 @@ jobs:
         run: |
           npm install --package-lock-only --ignore-scripts
           npm audit --omit=dev --audit-level=high
+      - name: Install Sigstore Cosign (for Trivy binary signature check)
+        uses: sigstore/cosign-installer@v3
+      - name: Trivy IaC Config Scan (Dockerfiles & Compose, v0.69.3 Cosign-verified)
+        env:
+          TRIVY_VERSION: "0.69.3"
+        shell: bash
+        run: |
+          TAR="${RUNNER_TEMP}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          BUNDLE="${TAR}.sigstore.json"
+          curl -fsSL --proto '=https' --tlsv1.2 \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            -o "${TAR}"
+          curl -fsSL --proto '=https' --tlsv1.2 \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz.sigstore.json" \
+            -o "${BUNDLE}"
+          cosign verify-blob \
+            --certificate-identity-regexp 'https://github\.com/aquasecurity/' \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            --bundle "${BUNDLE}" \
+            "${TAR}"
+          tar -xzf "${TAR}" -C "${RUNNER_TEMP}" trivy
+          "${RUNNER_TEMP}/trivy" config --severity CRITICAL,HIGH --exit-code 1 --format table backend frontend docker-compose.yml
 
   frontend-typecheck-and-build:
     runs-on: ubuntu-latest

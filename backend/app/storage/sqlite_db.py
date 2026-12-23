@@ -27,6 +27,7 @@ class CommerceSQLiteStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._cipher: Any = None
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA foreign_keys=ON;")
@@ -173,6 +174,11 @@ class CommerceSQLiteStore:
                 ciphertext TEXT NOT NULL,
                 key_id TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS processed_webhook_events (
+                event_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
             );
             """
         )
@@ -475,28 +481,61 @@ class CommerceSQLiteStore:
             )
             self._conn.commit()
 
+    def bind_cipher(self, cipher: Any) -> None:
+        with self._lock:
+            self._cipher = cipher
+
     def write_crm_record(self, session_id: str, customer_id: str, order_id: str, rehydrated_data: Dict[str, str]) -> int:
         with self._lock:
+            raw_json = json.dumps(rehydrated_data, ensure_ascii=False)
+            if self._cipher is not None:
+                token = self._cipher.encrypt(raw_json.encode("utf-8")).decode("ascii")
+                stored_payload = json.dumps({"enc": "fernet", "ciphertext": token})
+            else:
+                stored_payload = raw_json
             cur = self._conn.execute(
                 """
                 INSERT INTO crm_records (session_id, customer_id, order_id, rehydrated_data_json, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (session_id, customer_id, order_id, json.dumps(rehydrated_data, ensure_ascii=False), utc_now_iso()),
+                (session_id, customer_id, order_id, stored_payload, utc_now_iso()),
             )
             self._conn.commit()
             return int(cur.lastrowid)
 
-    def list_crm_records(self, order_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_crm_records(
+        self,
+        order_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         with self._lock:
+            clauses: List[str] = []
+            params: List[Any] = []
             if order_id:
-                rows = self._conn.execute("SELECT * FROM crm_records WHERE order_id = ? ORDER BY id DESC", (order_id,)).fetchall()
-            else:
-                rows = self._conn.execute("SELECT * FROM crm_records ORDER BY id DESC").fetchall()
+                clauses.append("order_id = ?")
+                params.append(order_id)
+            if session_id:
+                clauses.append("session_id = ?")
+                params.append(session_id)
+            where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = self._conn.execute(
+                f"SELECT * FROM crm_records{where} ORDER BY id DESC",  # nosec B608
+                params,
+            ).fetchall()
             out = []
             for r in rows:
                 d = dict(r)
-                d["rehydrated_data"] = json.loads(d.pop("rehydrated_data_json") or "{}")
+                parsed = json.loads(d.pop("rehydrated_data_json") or "{}")
+                if isinstance(parsed, dict) and parsed.get("enc") == "fernet" and "ciphertext" in parsed:
+                    if self._cipher is not None:
+                        try:
+                            dec = self._cipher.decrypt(str(parsed["ciphertext"]).encode("ascii"))
+                            parsed = json.loads(dec.decode("utf-8"))
+                        except Exception:
+                            parsed = {"_encrypted": True}
+                    else:
+                        parsed = {"_encrypted": True}
+                d["rehydrated_data"] = parsed
                 out.append(d)
             return out
 
@@ -677,3 +716,25 @@ class CommerceSQLiteStore:
         with self._lock:
             self._conn.execute("DELETE FROM pii_vault_entries WHERE session_id = ?", (session_id,))
             self._conn.commit()
+
+    def erase_session_pii(self, session_id: str) -> None:
+        """PDPA right-to-erasure across vault, CRM, diffs, and message history for a session."""
+        with self._lock:
+            self._conn.execute("DELETE FROM pii_vault_entries WHERE session_id = ?", (session_id,))
+            self._conn.execute("DELETE FROM crm_records WHERE session_id = ?", (session_id,))
+            self._conn.execute("DELETE FROM pdpa_diffs WHERE session_id = ?", (session_id,))
+            self._conn.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+            self._conn.commit()
+
+    def mark_webhook_event_if_new(self, event_id: str) -> bool:
+        """Idempotency guard for LINE webhookEventId redeliveries (SC-F-07)."""
+        eid = (event_id or "").strip()
+        if not eid:
+            return True
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO processed_webhook_events (event_id, created_at) VALUES (?, ?)",
+                (eid, utc_now_iso()),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0

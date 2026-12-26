@@ -30,4 +30,4 @@ This repository operates a **community Coordinated Vulnerability Disclosure (CVD
 Before connecting real Thai merchant channels or customer funds:
 - Set strong secrets for `THAI_AI_GATEWAY_ADMIN_KEY`, `LINE_CHANNEL_SECRET`, and slip-provider API keys via Secrets Manager / SSM.
 - Enable persistent encrypted storage for `SessionPiiVault` (`PII_VAULT_FERNET_KEY` / `PII_VAULT_KMS_KEY_ID` — fails closed in `APP_ENV=production`) and never expose raw PII in logs or traces.
-- Keep `thai-ai-gateway` pinned to `1.4.1+` with Quality Gate and Thai PDPA masking enabled.
+- Keep `thai-ai-gateway` pinned to `1.5.0+` with Quality Gate and Thai PDPA masking enabled.

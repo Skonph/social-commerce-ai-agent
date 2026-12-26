@@ -1,6 +1,6 @@
 services:
   thai-ai-gateway:
-    image: ghcr.io/skonph/thai-ai-gateway:1.4.1
+    image: ghcr.io/skonph/thai-ai-gateway:1.5.0
     container_name: sc-thai-ai-gateway
     ports:
       - "8001:8000"

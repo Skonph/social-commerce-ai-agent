@@ -1,6 +1,6 @@
 # AWS Bangkok (`ap-southeast-7`) Production Rollout & Scalability Blueprint
 
-> **Purpose:** Honest engineering assessment of the Local MVP's single-node limits and the drop-in **AWS Asia Pacific (Bangkok) `ap-southeast-7`** production architecture — keeping 100% of our LangGraph workflow, deterministic pricing/slip tools, and `thai-ai-gateway` v1.4.1 policies intact without business-logic rewrites.
+> **Purpose:** Honest engineering assessment of the Local MVP's single-node limits and the drop-in **AWS Asia Pacific (Bangkok) `ap-southeast-7`** production architecture — keeping 100% of our LangGraph workflow, deterministic pricing/slip tools, and `thai-ai-gateway` v1.5.0 policies intact without business-logic rewrites.
 
 ---
 
@@ -15,7 +15,7 @@
 | **PII Vault & Secrets** | In-process Python `PiiVault` + env vars | Volatile memory lost on container restart; no HSM-backed key rotation | **AWS KMS CMK (`ap-southeast-7`)** envelope-encrypted Aurora columns + **AWS Secrets Manager** (LINE/TikTok HMAC secrets & gateway keys) |
 | **Media & Audit Storage** | Ephemeral upload handling & local SQLite audit log | Unbounded disk growth; not immutable for Thailand Computer Crime Act B.E. 2560 Sec. 26 | **Amazon S3 (`ap-southeast-7`)** SSE-KMS + 30-day PDPA expiry for bank slips/damage photos; separate **S3 Object Lock (WORM)** bucket (`90d–730d`) for CCA Sec. 26 traffic logs |
 | **External Integrations** | Deterministic mock adapters (TikTok, LINE, Slip, Flash/Kerry) | Simulated webhooks & offline fixtures | Official **TikTok Business API**, **LINE Messaging API** (HMAC-SHA256 `X-Line-Signature`), **SlipOK/EasySlip** or **Amazon Textract/Bedrock Vision**, **Flash/Kerry Webhook APIs** |
-| **LLM Residency & FinOps** | Zero-key offline synthesizer / optional OpenAI | Need strict Thailand data residency for Tier-1 PDPA conversations | **`thai-ai-gateway` v1.4.1** pinned to **Amazon Bedrock (`ap-southeast-7`)** + per-merchant OU THB quotas & automatic `$0.00` extractive fallback |
+| **LLM Residency & FinOps** | Zero-key offline synthesizer / optional OpenAI | Need strict Thailand data residency for Tier-1 PDPA conversations | **`thai-ai-gateway` v1.5.0** pinned to **Amazon Bedrock (`ap-southeast-7`)** + per-merchant OU THB quotas & automatic `$0.00` extractive fallback |
 | **Observability** | In-process OTel SDK → SQLite + SSE Waterfall | Local span retention; needs fleet-wide alerting & SLO dashboards | **AWS Distro for OpenTelemetry (ADOT)** → CloudWatch / X-Ray / Managed Prometheus + **Self-Hosted Langfuse (`ap-southeast-7`)** or PII-scrubbed Langfuse Cloud |
 
 > **Key FDE Takeaway:** The **LangGraph StateGraph**, **deterministic `Decimal` tools**, **PII tokenization contract**, and **12-scenario replay regression suite** require **zero business-logic rewrite** — only storage/queue adapters swap cleanly at dependency injection boundaries.
@@ -43,7 +43,7 @@ flowchart TB
         end
 
         subgraph GOV["Governance & AI Gateway Tier"]
-            GW["thai-ai-gateway v1.4.1 (ECS HPA)<br/>PDPA Masking • Per-Shop THB Quotas<br/>Ensembling & Circuit Breakers"]
+            GW["thai-ai-gateway v1.5.0 (ECS HPA)<br/>PDPA Masking • Per-Shop THB Quotas<br/>Ensembling & Circuit Breakers"]
             BEDROCK["Amazon Bedrock (ap-southeast-7)<br/>Tier-1 Thai Data Residency"]
         end
 
@@ -95,12 +95,12 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    P0["Phase 0: Local FDE MVP<br/>Docker Compose + SQLite<br/>12 Replay Tests + 6 Presets<br/>Cost: $0 (Local)"] --> P1["Phase 1: Bangkok Pilot (1-10 Shops)<br/>2x ECS Fargate + RDS Single-AZ + SQS FIFO<br/>thai-ai-gateway v1.4.1 + Bedrock<br/>Est. ~$145-210 / mo"]
+    P0["Phase 0: Local FDE MVP<br/>Docker Compose + SQLite<br/>12 Replay Tests + 6 Presets<br/>Cost: $0 (Local)"] --> P1["Phase 1: Bangkok Pilot (1-10 Shops)<br/>2x ECS Fargate + RDS Single-AZ + SQS FIFO<br/>thai-ai-gateway v1.5.0 + Bedrock<br/>Est. ~$145-210 / mo"]
     P1 --> P2["Phase 2: Multi-Tenant SaaS (100-1,000+ Shops)<br/>Multi-AZ Aurora + ElastiCache + CloudFront/WAF<br/>S3 Object Lock + Self-Hosted Langfuse<br/>Target < 0.35 THB / Buyer Thread"]
 ```
 
 ### Target Unit Economics (Per Micro-Merchant)
-- **Conversation Cost Target:** `< 0.35 THB` (`~$0.01 USD`) per full multi-turn buyer journey (achieved via `thai-ai-gateway` v1.4.1 ACL semantic cache hits on repetitive FAQs + zero-token deterministic pricing/slip/WISMO execution).
+- **Conversation Cost Target:** `< 0.35 THB` (`~$0.01 USD`) per full multi-turn buyer journey (achieved via `thai-ai-gateway` v1.5.0 ACL semantic cache hits on repetitive FAQs + zero-token deterministic pricing/slip/WISMO execution).
 - **Per-Shop FinOps Isolation:** Each onboarded merchant gets an isolated `thai-ai-gateway` OU (`shop_<tenant_id>`) and daily THB cap (`POST /v1/admin/ous`). When exhausted, only that merchant gracefully degrades to `$0.00` deterministic templates without noisy-neighbor impact.
 
 ---
@@ -109,5 +109,5 @@ flowchart LR
 
 1. **Webhook Authenticity & Replay Prevention:** Verify TikTok `X-Tt-Signature` and LINE `X-Line-Signature` HMAC-SHA256 headers at Ingress/WAF; deduplicate `webhook_event_id` in Redis with 24h TTL.
 2. **Thailand PDPA Data Residency & Purpose Limitation:** Keep Aurora PostgreSQL, KMS keys, S3 slip buckets, and Bedrock calls inside `ap-southeast-7`; expire raw uploaded transfer slips after `30 days` post-reconciliation; never log unmasked `THAI_MOBILE`, `THAI_NATIONAL_ID`, `THAI_BANK_ACCOUNT`, or `THAI_SHIPPING_ADDRESS` to CloudWatch or Langfuse.
-3. **Computer Crime Act B.E. 2560 Sec. 26:** Pipe `thai-ai-gateway` v1.4.1 SHA-256 hash-chained records to an S3 Object Lock Compliance bucket (`90–730 days`).
-4. **Zero-Regression CI/CD Gate:** Require all **12+ LangGraph replay regression tests** and **`thai-ai-gateway` v1.4.1 eval gates** to pass on every PR before ECS blue/green Canary deployment.
+3. **Computer Crime Act B.E. 2560 Sec. 26:** Pipe `thai-ai-gateway` v1.5.0 SHA-256 hash-chained records to an S3 Object Lock Compliance bucket (`90–730 days`).
+4. **Zero-Regression CI/CD Gate:** Require all **12+ LangGraph replay regression tests** and **`thai-ai-gateway` v1.5.0 eval gates** to pass on every PR before ECS blue/green Canary deployment.

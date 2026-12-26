@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     console_admin_key: Optional[str] = None
 
-    # Gateway (thai-ai-gateway v1.4.1)
+    # Gateway (thai-ai-gateway v1.5.0)
     thai_ai_gateway_url: str = "http://localhost:8001"
     thai_ai_gateway_admin_key: str = "tgw-admin-change-me-in-prod"
     gateway_mode: str = "embedded"  # "live" in Docker Compose | "embedded" in standalone pytest

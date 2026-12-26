@@ -27,7 +27,7 @@ export function PdpaCostInspector({ pdpaDiffs, crmRecords, budget, gatewayInfo, 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-white">
             <DollarSign className="h-4 w-4 text-emerald-400" />
-            <span>Per-Shop THB Token Budget Guardrail (`thai-ai-gateway v1.4.1`)</span>
+            <span>Per-Shop THB Token Budget Guardrail (`thai-ai-gateway v1.5.0`)</span>
           </div>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${

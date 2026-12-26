@@ -1,4 +1,4 @@
-"""Client for thai-ai-gateway v1.4.1 (live HTTP + embedded offline parity mode)."""
+"""Client for thai-ai-gateway v1.5.0 (live HTTP + embedded offline parity mode)."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class ThaiAiGatewayClient:
                 h.raise_for_status()
                 self._live_reachable = True
 
-                # 1. Register custom Thai Shipping Address PII rule in thai-ai-gateway v1.4.1
+                # 1. Register custom Thai Shipping Address PII rule in thai-ai-gateway v1.5.0
                 existing_rules = client.get(f"{self.settings.thai_ai_gateway_url}/v1/admin/policy/pii", headers=headers).json()
                 names = {r.get("name") for r in existing_rules.get("custom_rules", [])}
                 if "THAI_SHIPPING_ADDRESS" not in names:
@@ -231,7 +231,7 @@ class ThaiAiGatewayClient:
                 budget_exhausted=True,
             )
 
-        # Step 3: Route through live thai-ai-gateway v1.4.1 if enabled & reachable
+        # Step 3: Route through live thai-ai-gateway v1.5.0 if enabled & reachable
         if self.settings.gateway_mode == "live":
             if not self._bootstrapped or not self._shop_api_key:
                 self.check_health_and_bootstrap()
@@ -264,7 +264,7 @@ class ThaiAiGatewayClient:
                                 cost_thb=0.0,
                                 audit_hash=audit_hash,
                                 gateway_action="QUOTA_EXCEEDED_DEGRADED",
-                                gateway_mode="live_thai_ai_gateway_v1.4.1",
+                                gateway_mode="live_thai_ai_gateway_v1.5.0",
                                 budget_exhausted=True,
                             )
                         resp.raise_for_status()
@@ -293,7 +293,7 @@ class ThaiAiGatewayClient:
                             raw_user_text=raw_user_text,
                             masked_text=gw_sanitized,
                             findings=combined_findings,
-                            gateway_mode="live_thai_ai_gateway_v1.4.1",
+                            gateway_mode="live_thai_ai_gateway_v1.5.0",
                             gateway_action=action,
                             audit_hash=audit_hash,
                             cost_thb=cost_thb,
@@ -305,13 +305,13 @@ class ThaiAiGatewayClient:
                             cost_thb=cost_thb,
                             audit_hash=audit_hash,
                             gateway_action=action,
-                            gateway_mode="live_thai_ai_gateway_v1.4.1",
+                            gateway_mode="live_thai_ai_gateway_v1.5.0",
                             budget_exhausted=False,
                         )
                 except Exception:
                     pass
 
-        # Step 4: Embedded governance mode (exact parity with thai-ai-gateway v1.4.1 math & schema)
+        # Step 4: Embedded governance mode (exact parity with thai-ai-gateway v1.5.0 math & schema)
         cost_thb = round(0.18 + min(0.24, len(vault_masked) * 0.0012), 4)
         audit_hash = hashlib.sha256(f"{turn_id}|ALLOWED|{vault_masked}".encode()).hexdigest()
         self.store.add_budget_spend(cost_thb, degraded=False)

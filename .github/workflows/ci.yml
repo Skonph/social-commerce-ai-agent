@@ -13,10 +13,10 @@ jobs:
   backend-unit-and-replay:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install backend & run unit + 20-scenario replay + security pen-test suite
@@ -30,11 +30,11 @@ jobs:
     name: Secret Scan (gitleaks), Python SAST (bandit) & npm audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install and run gitleaks CLI (pinned v8.21.2 + SHA-256 verified)
@@ -59,7 +59,7 @@ jobs:
           python3 -m pip install --upgrade "setuptools>=84.1.0" pip-audit==2.9.0
           python3 -m pip install -e backend
           pip-audit --skip-editable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
       - name: Run npm audit (production deps, enforced high+ gate)
@@ -68,7 +68,7 @@ jobs:
           npm install --package-lock-only --ignore-scripts
           npm audit --omit=dev --audit-level=high
       - name: Install Sigstore Cosign (for Trivy binary signature check)
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@v4
       - name: Trivy IaC Config Scan (Dockerfiles & Compose, v0.69.3 Cosign-verified)
         env:
           TRIVY_VERSION: "0.69.3"
@@ -95,8 +95,8 @@ jobs:
   frontend-typecheck-and-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
       - name: TypeScript typecheck & Next.js production build
@@ -109,7 +109,7 @@ jobs:
   compose-config-validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate docker-compose.yml
         run: docker compose config -q
 
@@ -117,10 +117,10 @@ jobs:
     name: Static Type Check (mypy) & Property-Based Fuzzing (hypothesis)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install pinned dev tools (mypy + hypothesis + pytest)
